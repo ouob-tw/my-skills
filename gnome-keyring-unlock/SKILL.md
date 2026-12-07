@@ -1,6 +1,6 @@
 ---
 name: gnome-keyring-unlock
-description: Use when `gh` or `git push` over https fails on a Linux host after a reboot (`HTTP 401: Requires authentication`, `could not read Username`) because the GNOME keyring login collection is locked, or when the secret service reports a locked collection. Unlocks it with a password injected through `pd run`.
+description: 'Use when `gh` or `git push` over https fails on a Linux host after a reboot (`HTTP 401: Requires authentication`, `could not read Username`) because the GNOME keyring login collection is locked, or when the secret service reports a locked collection. Unlocks it with a password injected through `pd run`.'
 compatibility: Linux desktop session running gnome-keyring-daemon, with uv and pd available.
 ---
 
@@ -45,6 +45,6 @@ compatibility: Linux desktop session running gnome-keyring-daemon, with uv and p
 
 ## 測試
 ```bash
-cd <本技能目錄> && uv run -q --no-project --with jeepney python -m unittest discover -s tests
+cd <本技能目錄> && uv run -q --no-project --with jeepney --with pyyaml python -m unittest discover -s tests
 ```
 其中一組測試會開私有 D-Bus 和暫存 HOME，建立拋棄式 login 鑰匙圈再鎖住、解鎖，不碰真實鑰匙圈。

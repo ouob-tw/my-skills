@@ -1,7 +1,7 @@
 """Tests for unlock_keyring.py.
 
 Run from the skill folder:
-  uv run --no-project --with jeepney python -m unittest discover -s tests
+  uv run --no-project --with jeepney --with pyyaml python -m unittest discover -s tests
 
 FakeBusTests need no D-Bus. ThrowawayKeyringTests start a private D-Bus and a fresh
 gnome-keyring-daemon under a temporary HOME, so they never touch the real login keyring;
@@ -146,6 +146,21 @@ class FakeBusTests(unittest.TestCase):
         import io
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             uk.main(['--password', 'x'])
+
+
+class SkillFrontmatterTests(unittest.TestCase):
+    def test_frontmatter_is_valid_yaml(self):
+        try:
+            import yaml
+        except ImportError:
+            self.skipTest('pyyaml not installed')
+        text = (SCRIPT.parents[1] / 'SKILL.md').read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('---\n'))
+        meta = yaml.safe_load(text.split('---\n', 2)[1])
+        self.assertEqual(meta['name'], 'gnome-keyring-unlock')
+        self.assertIsInstance(meta['description'], str)
+        self.assertIn('git push', meta['description'])
+        self.assertLessEqual(len(meta['description']), 1024)
 
 
 # Runs inside a private bus: creates a login keyring with a known password, locks it, then
