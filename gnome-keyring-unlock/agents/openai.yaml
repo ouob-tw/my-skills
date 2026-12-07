@@ -1,0 +1,3 @@
+interface:
+  display_name: "GNOME Keyring Unlock"
+  short_description: "主機重開後 gh／git push 因鑰匙圈鎖住失敗時，用 pd 注入密碼解鎖 login 鑰匙圈"
