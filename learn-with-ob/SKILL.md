@@ -1,6 +1,6 @@
 ---
 name: learn-with-ob
-description: Use when 用戶想要使用 obsidian 的 canvas 學習一個知識
+description: Use when 用戶想要使用 obsidian 的 canvas 學習一個知識，此SKILL必須由用戶手動觸發才使用
 disable-model-invocation: true
 ---
 
