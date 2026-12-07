@@ -195,7 +195,7 @@ class ThrowawayKeyringTests(unittest.TestCase):
         out = result.stdout
         self.assertNotIn('UNSAFE', out)
         self.assertNotIn(PASSWORD, out + result.stderr)
-        self.assertNotIn('wrong-password', out)
+        self.assertNotIn('wrong-password', out + result.stderr)
         exits = [line for line in out.splitlines() if line.startswith('EXIT=')]
         # unlocked at start, locked without password, wrong password, right password, unlocked again
         self.assertEqual(exits, ['EXIT=0', 'EXIT=4', 'EXIT=1', 'EXIT=0', 'EXIT=0'], out + result.stderr)
