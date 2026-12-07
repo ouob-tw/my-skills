@@ -25,7 +25,7 @@ compatibility: Linux desktop session running gnome-keyring-daemon, with uv and p
 變數名可以換：`--field password=MY_PW` 搭配程式的 `--env-var MY_PW`。
 
 ## 密碼處理
-- 程式只從環境變數讀密碼，讀到就從自己的環境刪掉；不收命令列參數，不印出、不寫檔。
+- 程式只從環境變數讀密碼，不收命令列參數，不印出、不寫檔。變數只存在 `pd run` 啟動的這一個指令裡，指令結束就沒了。
 - 不要自己 `echo` 密碼、把它放進命令列或寫進檔案。密碼只經過 `pd run` 注入。
 
 ## 結束碼與處理

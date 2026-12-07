@@ -33,8 +33,6 @@ NO_SERVICE_ERRORS = {
     'org.freedesktop.DBus.Error.Spawn.ServiceNotFound',
     'org.freedesktop.DBus.Error.Spawn.ExecFailed',
     'org.freedesktop.DBus.Error.Spawn.ChildExited',
-    'org.freedesktop.DBus.Error.NoReply',
-    'org.freedesktop.DBus.Error.TimedOut',
 }
 # Errors that mean the object or method is not there: not GNOME keyring, or no login collection.
 MISSING_ERRORS = {
@@ -47,12 +45,11 @@ MISSING_ERRORS = {
 
 
 class BusError(Exception):
-    """A D-Bus error reply. `name` is the D-Bus error name, `text` the server's message."""
+    """A D-Bus error reply; `name` is the D-Bus error name."""
 
-    def __init__(self, name, text=''):
+    def __init__(self, name):
         super().__init__(name)
         self.name = name
-        self.text = text
 
 
 class NoBus(Exception):
@@ -72,12 +69,14 @@ class JeepneyBus:
     def _call(self, msg):
         from jeepney import DBusErrorResponse
         from jeepney.wrappers import unwrap_msg
-        reply = self.conn.send_and_get_reply(msg, timeout=30)
+        try:
+            reply = self.conn.send_and_get_reply(msg, timeout=30)
+        except (OSError, EOFError) as exc:  # TimeoutError, dropped connection
+            raise NoBus(type(exc).__name__) from None
         try:
             return unwrap_msg(reply)
         except DBusErrorResponse as exc:
-            text = exc.data[0] if exc.data and isinstance(exc.data[0], str) else ''
-            raise BusError(exc.name, text) from None
+            raise BusError(exc.name) from None
 
     def is_locked(self, collection):
         from jeepney import DBusAddress, Properties
@@ -97,30 +96,56 @@ class JeepneyBus:
         self.conn.close()
 
 
-def explain(err, during):
-    """Map a D-Bus error to (exit code, message). `during` is what we were doing."""
-    if err.name in NO_SERVICE_ERRORS:
-        return NO_SERVICE, (f'No secret service answered while {during} ({err.name}). '
-                            'Is gnome-keyring-daemon running in this login session?')
-    if err.name in MISSING_ERRORS:
-        if during == 'unlocking':
-            return NOT_GNOME, (f'The secret service is not GNOME keyring ({err.name}); '
-                               'this tool only works with gnome-keyring-daemon.')
-        return NOT_GNOME, (f'No login collection on the secret service ({err.name}). '
-                           'It may not be GNOME keyring, or the login keyring was never created.')
-    return None
+TIMEOUT_ERRORS = {'org.freedesktop.DBus.Error.NoReply', 'org.freedesktop.DBus.Error.TimedOut'}
+
+
+class Failed(Exception):
+    """Stop with this exit code and message."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def check_locked(bus):
+    """Read Locked on the login collection; turn known D-Bus errors into Failed."""
+    try:
+        return bus.is_locked(LOGIN)
+    except BusError as err:
+        if err.name in NO_SERVICE_ERRORS | TIMEOUT_ERRORS:
+            raise Failed(NO_SERVICE, f'No secret service answered ({err.name}). '
+                         'Is gnome-keyring-daemon running in this login session?') from None
+        if err.name in MISSING_ERRORS:
+            raise Failed(NOT_GNOME, f'No login collection on the secret service ({err.name}). '
+                         'It may not be GNOME keyring, or the login keyring was never created.') from None
+        raise
+
+
+def try_unlock(bus, secret):
+    """Send the unlock request. Errors other than "not GNOME keyring" are left to the Locked recheck."""
+    try:
+        bus.unlock(LOGIN, secret)
+    except BusError as err:
+        if err.name in NO_SERVICE_ERRORS:
+            raise Failed(NO_SERVICE, f'No secret service answered while unlocking ({err.name}).') from None
+        if err.name in MISSING_ERRORS:
+            raise Failed(NOT_GNOME, f'The secret service is not GNOME keyring ({err.name}); '
+                         'this tool only works with gnome-keyring-daemon.') from None
+        # gnome-keyring answers a wrong password with an error reply; a timeout may still have
+        # unlocked. Either way the Locked recheck decides.
 
 
 def run(bus, env_var, environ, out=print):
     try:
-        locked = bus.is_locked(LOGIN)
-    except BusError as err:
-        mapped = explain(err, 'checking the login keyring')
-        if mapped:
-            out(mapped[1])
-            return mapped[0]
-        raise
-    if not locked:
+        return _run(bus, env_var, environ, out)
+    except Failed as stop:
+        out(stop.message)
+        return stop.code
+
+
+def _run(bus, env_var, environ, out):
+    if not check_locked(bus):
         out('The login keyring is already unlocked. Nothing to do.')
         return OK
 
@@ -129,28 +154,8 @@ def run(bus, env_var, environ, out=print):
         out(f'The login keyring is locked and ${env_var} is empty or unset. '
             f'Run this under `pd run ... --field password={env_var}`.')
         return NO_PASSWORD
-    secret = password.encode('utf-8')
-    del password
-    try:
-        bus.unlock(LOGIN, secret)
-    except BusError as err:
-        mapped = explain(err, 'unlocking')
-        if mapped:
-            out(mapped[1])
-            return mapped[0]
-        # gnome-keyring answers a wrong password with an error reply; confirm with Locked below.
-    finally:
-        secret = None
-
-    try:
-        locked = bus.is_locked(LOGIN)
-    except BusError as err:
-        mapped = explain(err, 'rechecking the login keyring')
-        if mapped:
-            out(mapped[1])
-            return mapped[0]
-        raise
-    if locked:
+    try_unlock(bus, password.encode('utf-8'))
+    if check_locked(bus):
         out('Unlock failed: the login keyring is still locked. The password is probably wrong; '
             'check you picked the right password item. Do not retry in a loop.')
         return WRONG_PASSWORD
@@ -164,18 +169,24 @@ def main(argv=None):
                         help='environment variable holding the password (default: KEYRING_PASSWORD)')
     args = parser.parse_args(argv)
     try:
+        from jeepney.io.blocking import open_dbus_connection  # noqa: F401
+    except ImportError:
+        print('jeepney is missing. Run with: uv run --no-project --with jeepney python -I unlock_keyring.py')
+        return NO_SERVICE
+    bus = None
+    try:
         bus = JeepneyBus()
+        return run(bus, args.env_var, os.environ)
     except NoBus as exc:
-        print(f'Cannot reach the session D-Bus ({exc}). Run this inside the desktop login session, '
+        print(f'Cannot talk to the session D-Bus ({exc}). Run this inside the desktop login session, '
               'or set DBUS_SESSION_BUS_ADDRESS (usually unix:path=/run/user/<uid>/bus).')
         return NO_SERVICE
-    try:
-        return run(bus, args.env_var, os.environ)
     except BusError as err:
-        print(f'Unexpected D-Bus error: {err.name}: {err.text}')
+        print(f'Unexpected D-Bus error: {err.name}')
         return NO_SERVICE
     finally:
-        bus.close()
+        if bus:
+            bus.close()
 
 
 if __name__ == '__main__':

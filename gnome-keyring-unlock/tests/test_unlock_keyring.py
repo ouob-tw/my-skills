@@ -33,8 +33,7 @@ class FakeBus:
         self.locked = locked
         self.lock_error = lock_error
         self.unlock_error = unlock_error
-        self.wrong_reply = wrong_reply or uk.BusError('org.freedesktop.DBus.Error.InvalidArgs',
-                                                      'The password was invalid')
+        self.wrong_reply = wrong_reply or uk.BusError('org.freedesktop.DBus.Error.InvalidArgs')
         self.unlock_calls = []
 
     def is_locked(self, collection):
@@ -98,10 +97,22 @@ class FakeBusTests(unittest.TestCase):
             self.assertEqual(bus.unlock_calls, [])
 
     def test_custom_variable_name(self):
-        bus = FakeBus()
         lines = []
-        code = uk.run(bus, 'MY_PW', {'MY_PW': PASSWORD}, out=lines.append)
+        code = uk.run(FakeBus(), 'MY_PW', {'MY_PW': PASSWORD}, out=lines.append)
         self.assertEqual(code, uk.OK)
+        self.assertNotIn(PASSWORD, '\n'.join(lines))
+
+    def test_unlock_timeout_still_rechecks_locked(self):
+        bus = FakeBus()
+        real_unlock = bus.unlock
+
+        def slow_unlock(collection, password):
+            real_unlock(collection, password)  # the daemon unlocked, but the reply was lost
+            raise uk.BusError('org.freedesktop.DBus.Error.NoReply')
+        bus.unlock = slow_unlock
+        code, output, _ = self.run_tool(bus)
+        self.assertEqual(code, uk.OK)
+        self.assertIn('Locked is now false', output)
 
     def test_no_secret_service(self):
         code, output, _ = self.run_tool(FakeBus(lock_error='org.freedesktop.DBus.Error.ServiceUnknown'))
@@ -128,10 +139,12 @@ class FakeBusTests(unittest.TestCase):
             self.skipTest('jeepney not installed')
         result = subprocess.run([sys.executable, '-I', str(SCRIPT)], env=env, text=True, capture_output=True)
         self.assertEqual(result.returncode, uk.NO_SERVICE, result.stderr)
-        self.assertIn('Cannot reach the session D-Bus', result.stdout)
+        self.assertIn('Cannot talk to the session D-Bus', result.stdout)
 
     def test_password_not_accepted_as_argument(self):
-        with self.assertRaises(SystemExit):
+        import contextlib
+        import io
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             uk.main(['--password', 'x'])
 
 
