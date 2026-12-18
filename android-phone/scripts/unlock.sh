@@ -6,6 +6,8 @@ set -u
 S="${1:?usage: unlock.sh <serial>}"
 [ -n "${PW:-}" ] || { echo "PW not set"; exit 2; }
 case "$PW" in *[!0-9]*) echo "PIN must be digits only"; exit 2;; esac
+F=/sdcard/ui_unlock.xml
+trap 'adb -s "$S" shell rm -f "$F" >/dev/null 2>&1' EXIT
 sh() { adb -s "$S" shell "$@"; }
 kg() { sh dumpsys window | grep -o 'isKeyguardShowing=[a-z]*' | head -1; }
 
@@ -21,8 +23,8 @@ sh dumpsys power | grep -q 'mWakefulness=Awake' || { echo "could not wake screen
 # 2. wait for the PIN pad; typing before it exists silently fails
 ready=0
 for _ in $(seq 1 10); do
-  sh uiautomator dump /sdcard/ui_unlock.xml >/dev/null 2>&1
-  if sh cat /sdcard/ui_unlock.xml | grep -q 'keyguard_pin_view'; then ready=1; break; fi
+  sh rm -f "$F" >/dev/null 2>&1
+  if sh uiautomator dump "$F" >/dev/null 2>&1 && sh cat "$F" | grep -q 'keyguard_pin_view'; then ready=1; break; fi
   sh input keyevent KEYCODE_MENU; sleep 0.7
 done
 [ "$ready" = 1 ] || { echo "PIN pad not shown"; exit 1; }
@@ -31,8 +33,12 @@ done
 cmds=""
 for ((i=0;i<${#PW};i++)); do cmds+="input keyevent KEYCODE_${PW:$i:1}; "; done
 printf '%s input keyevent KEYCODE_ENTER\n' "$cmds" | adb -s "$S" shell >/dev/null 2>&1
-sleep 2.5
-
-# 4. verify
-r=$(kg); echo "$r"
+# 4. verify: poll the state only, never re-enter the PIN
+r=""
+for _ in $(seq 1 6); do
+  sleep 1
+  r=$(kg)
+  [ "$r" = "isKeyguardShowing=false" ] && break
+done
+echo "$r"
 [ "$r" = "isKeyguardShowing=false" ] || { echo "unlock failed; stop, do not retry"; exit 1; }

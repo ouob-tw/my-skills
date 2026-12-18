@@ -7,6 +7,8 @@ description: "Use before running any adb command against the user's physical And
 
 Applies to the user's real phone. Emulators go through the `vm` skill.
 
+`<serial>` / `S` below means `<ip>:5555`, the phone's Tailscale address. `scripts/` paths are relative to this skill's directory.
+
 ## Connect
 
 1. `tailscale status`. If the phone is offline, ask the user to open Tailscale on it and stop.
