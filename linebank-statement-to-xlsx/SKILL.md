@@ -1,6 +1,7 @@
 ---
 name: linebank-statement-to-xlsx
 description: Use when working with LINE Bank electronic statements, Zoho Mail /bank/linebank messages, .eml statement exports, billViewer links, transaction extraction, or monthly Excel generation.
+compatibility: Requires zoho-mail CLI v0.2.0 and PD read access for automatic mail retrieval, plus uv, agent-browser, and the listed Python dependencies for statement processing.
 ---
 
 # LINE Bank 對帳單 → Excel
@@ -14,7 +15,7 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
 
 ## Requirements
 
-- 自動取信：已連線且具唯讀權限的 Zoho Mail MCP。
+- 自動取信：`zoho-mail` CLI 與 PD 的 `Zoho Mail CLI read` 項目。
 - 解析與輸出：`uv`、`beautifulsoup4`、`xlsxwriter`。
 - 帳單登入：`agent-browser`。有頭模式需要 display（通常為 `DISPLAY=:1`）；
   無螢幕環境在 `agent-browser.json` 設定 `headed=false`。
@@ -40,12 +41,30 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
 
 所有郵件操作都維持唯讀；不得移動、刪除、標記或回覆信件。
 
-1. 呼叫 `ZohoMail_getMailAccounts` 取得帳號。只有一個帳號時使用該帳號；多個
-   帳號時優先選 `isDefaultAccount=true` 且 `enabled=true`，仍不唯一就先詢問。
-2. 以該 `accountId` 呼叫 `ZohoMail_getAllFolders`，要求
-   `folderId,folderName,path`，並以完整路徑精確匹配 `/bank/linebank`。
-3. 呼叫 `ZohoMail_SearchEmails`，使用 `searchKey=in:<folderId>`、`limit=200`。
-   若有分頁就繼續，直到找到目標月份或沒有更多結果。
+在同一個取信 shell 定義下列唯讀指令。JSON、郵件 HTML 與帳單 URL 留在程序內供
+解析，不顯示原文、主旨或地址。保留指令的結束碼。
+
+```bash
+unset ZOHO_ACCOUNT_ID
+zoho_read() {
+  pd run --item "Zoho Mail CLI read" \
+    --field username=ZOHO_CLIENT_ID --field client_secret=ZOHO_CLIENT_SECRET \
+    --field 'password=ZOHO_READ_REFRESH_TOKEN' -- zoho-mail "$@"
+}
+```
+
+PD 若以結束碼 75 回報待核准，告知使用者項目與請求編號並停止，收到核准後才重跑
+同一指令一次。優先在記憶體解析取信結果；若寫入暫存檔，記住其精確路徑
+`temp_path`，成功或失敗都先執行 `shred -u -- "$temp_path"`，再回報結果。
+
+1. 執行 `zoho_read accounts selected`。CLI 必須找到唯一 `enabled=true` 且
+   `default=true` 的帳號，否則停止並詢問。
+2. 執行 `zoho_read folders`，以完整且區分大小寫的 `path` 精確匹配
+   `/bank/linebank`，只接受唯一結果並取其 `folderId`。
+3. 執行 `zoho_read messages search "in:${folder_id}" --start 1 --limit 200`。
+   每頁處理 JSON 的 `messages`。只要 `has_more` 為 true，就使用回傳的
+   `next_start` 作為下一頁的 `--start`，直到 `has_more` 為 false。這樣可把
+   不同頁中的同月份郵件一併比較。
 4. **再次過濾每筆結果的 `folderId == <folderId>`。** Zoho 搜尋可能混入其他
    資料夾郵件；不可相信搜尋條件後直接取第一封。
 5. 從主旨解析 `(\d{4})年\s*(\d{1,2})月電子對帳單`：
@@ -53,9 +72,9 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
    - 未指定月份時，選主旨帳單年月最新者。
    - 同月份多封時，選 `receivedTime` 最新者。
    - 不以收信月份推定帳單月份，因信件可能次月寄出或稍後轉寄。
-6. 使用選定郵件的真實 `folderId`、`messageId` 呼叫
-   `ZohoMail_getMessageContent`，並設 `includeBlockContent=true`。
-7. 從回傳 HTML 的 `href` 解析連結：
+6. 使用選定郵件的真實 `folderId` 與 `messageId` 執行
+   `zoho_read messages get "$message_id" --folder "$folder_id" --html`。
+7. 從 JSON 的 `body` 取得完整 HTML，逐一解析其中的 `href`：
    - 若為 `estatement-material.linebank.com.tw/interact-collector/t/mbc`，
      以 `urllib.parse.parse_qs` 取得並 URL decode query parameter `l`。
    - 只接受 host 為 `myestatement.linebank.com.tw` 且 path 包含
@@ -91,7 +110,7 @@ def decode_billviewer(href):
 哪一項；不得換用其他資料夾或其他月份冒充成功。帳單 URL 含個人識別參數，
 不得提交到 Git 或公開紀錄。
 
-### 1B：從 `.eml` 取出 URL（Zoho MCP 不可用時）
+### 1B：從 `.eml` 取出 URL（Zoho Mail CLI 不可用時）
 
 解析 `.eml` 的 `text/html` MIME part，將其中的 `href` 交給 1A 的
 `decode_billviewer`。同一 UUID 加 `&l=l` 是前月連結。
