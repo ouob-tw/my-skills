@@ -30,6 +30,7 @@
 | 工具／設定 | 用途 |
 |---|---|
 | `zoho-mail` CLI v0.2.0 與 PD `Zoho Mail CLI read` | 唯讀取得帳號、資料夾及信件內容 |
+| `shred`（若取信時寫入暫存檔） | 清理暫存的郵件資料 |
 | `agent-browser` | 開啟 LINE Bank、處理驗證碼並取得登入後的 iframe |
 | `uv` | 執行 Python 產生器及管理執行期依賴 |
 | `beautifulsoup4` | 解析帳單 HTML |

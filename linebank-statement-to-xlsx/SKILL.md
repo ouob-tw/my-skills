@@ -1,7 +1,7 @@
 ---
 name: linebank-statement-to-xlsx
 description: Use when working with LINE Bank electronic statements, Zoho Mail /bank/linebank messages, .eml statement exports, billViewer links, transaction extraction, or monthly Excel generation.
-compatibility: Requires zoho-mail CLI v0.2.0 and PD read access for automatic mail retrieval, plus uv, agent-browser, and the listed Python dependencies for statement processing.
+compatibility: Requires zoho-mail CLI v0.2.0 and PD read access for automatic mail retrieval, shred if writing mail to temporary files, and uv, agent-browser, and the listed Python dependencies for statement processing.
 ---
 
 # LINE Bank 對帳單 → Excel
@@ -16,6 +16,7 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
 ## Requirements
 
 - 自動取信：`zoho-mail` CLI 與 PD 的 `Zoho Mail CLI read` 項目。
+- 若取信時寫入暫存檔，需使用 `shred` 清理。
 - 解析與輸出：`uv`、`beautifulsoup4`、`xlsxwriter`。
 - 帳單登入：`agent-browser`。有頭模式需要 display（通常為 `DISPLAY=:1`）；
   無螢幕環境在 `agent-browser.json` 設定 `headed=false`。
@@ -70,7 +71,8 @@ PD 若以結束碼 75 回報待核准，告知使用者項目與請求編號並�
 5. 從主旨解析 `(\d{4})年\s*(\d{1,2})月電子對帳單`：
    - 使用者指定月份時，只保留該帳單年月。
    - 未指定月份時，選主旨帳單年月最新者。
-   - 同月份多封時，選 `receivedTime` 最新者。
+   - 同月份多封時，選 `receivedTime` 最新者。若同月份候選缺少
+     `receivedTime`，無法確認最新者時停止並回報。
    - 不以收信月份推定帳單月份，因信件可能次月寄出或稍後轉寄。
 6. 使用選定郵件的真實 `folderId` 與 `messageId` 執行
    `zoho_read messages get "$message_id" --folder "$folder_id" --html`。
