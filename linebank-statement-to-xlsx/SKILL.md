@@ -15,7 +15,7 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
 
 ## Requirements
 
-- 自動取信：`zoho-mail` CLI 與 PD 的 `Zoho Mail CLI read` 項目。
+- 自動取信：`zoho-mail` CLI 與 host-guard 的 `load-env.py`。必要環境變數缺少時，才使用 PD `Zoho Mail CLI read`。
 - 若取信時寫入暫存檔，需使用 `shred` 清理。
 - 解析與輸出：`uv`、`beautifulsoup4`、`xlsxwriter`。
 - 帳單登入：`agent-browser`。有頭模式需要 display（通常為 `DISPLAY=:1`）；
@@ -48,12 +48,18 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
 ```bash
 unset ZOHO_ACCOUNT_ID
 zoho_read() {
-  if uv run --no-project python ~/.agents/skills/host-guard/scripts/load-env.py \
-    ZOHO_CLIENT_ID ZOHO_CLIENT_SECRET ZOHO_READ_REFRESH_TOKEN -- true >/dev/null 2>&1; then
+  load_probe=$(uv run --no-project python ~/.agents/skills/host-guard/scripts/load-env.py \
+    ZOHO_CLIENT_ID ZOHO_CLIENT_SECRET ZOHO_READ_REFRESH_TOKEN -- true 2>&1 >/dev/null)
+  load_status=$?
+  if [ "$load_status" -eq 0 ]; then
     uv run --no-project python ~/.agents/skills/host-guard/scripts/load-env.py \
       ZOHO_CLIENT_ID ZOHO_CLIENT_SECRET ZOHO_READ_REFRESH_TOKEN -- zoho-mail "$@"
     return $?
   fi
+  case "$load_probe" in
+    *"load-env: missing in .env:"*) ;;
+    *) printf '%s\n' "$load_probe" >&2; return "$load_status" ;;
+  esac
   pd run --item "Zoho Mail CLI read" \
     --field username=ZOHO_CLIENT_ID --field client_secret=ZOHO_CLIENT_SECRET \
     --field 'password=ZOHO_READ_REFRESH_TOKEN' -- zoho-mail "$@"
