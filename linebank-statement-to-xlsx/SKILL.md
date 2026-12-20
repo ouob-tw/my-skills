@@ -1,7 +1,7 @@
 ---
 name: linebank-statement-to-xlsx
 description: Use when working with LINE Bank electronic statements, Zoho Mail /bank/linebank messages, .eml statement exports, billViewer links, transaction extraction, or monthly Excel generation.
-compatibility: Requires zoho-mail CLI v0.2.1 or later and PD read access for automatic mail retrieval, shred if writing mail to temporary files, and uv, agent-browser, and the listed Python dependencies for statement processing.
+compatibility: Requires zoho-mail CLI v0.2.1 or later, the host-guard skill for environment loading, shred if writing mail to temporary files, and uv, agent-browser, and the listed Python dependencies. PD read access is needed only when the environment fallback is unavailable.
 ---
 
 # LINE Bank 對帳單 → Excel
@@ -48,11 +48,11 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
 ```bash
 unset ZOHO_ACCOUNT_ID
 zoho_read() {
-  uv run --no-project python ~/.agents/skills/host-guard/scripts/load-env.py \
-    ZOHO_CLIENT_ID ZOHO_CLIENT_SECRET ZOHO_READ_REFRESH_TOKEN -- zoho-mail "$@"
-  load_status=$?
-  if [ "$load_status" -ne 1 ]; then
-    return "$load_status"
+  if uv run --no-project python ~/.agents/skills/host-guard/scripts/load-env.py \
+    ZOHO_CLIENT_ID ZOHO_CLIENT_SECRET ZOHO_READ_REFRESH_TOKEN -- true >/dev/null 2>&1; then
+    uv run --no-project python ~/.agents/skills/host-guard/scripts/load-env.py \
+      ZOHO_CLIENT_ID ZOHO_CLIENT_SECRET ZOHO_READ_REFRESH_TOKEN -- zoho-mail "$@"
+    return $?
   fi
   pd run --item "Zoho Mail CLI read" \
     --field username=ZOHO_CLIENT_ID --field client_secret=ZOHO_CLIENT_SECRET \
@@ -60,7 +60,7 @@ zoho_read() {
 }
 ```
 
-從 OpEx 專案根目錄執行上述 wrapper。若 `load-env.py` 回報必要名稱缺少，才改用既有的
+從 OpEx 專案根目錄執行上述 wrapper。先用 `load-env.py ... -- true` 檢查必要名稱，只有檢查失敗才改用既有的
 PD 唯讀項目。PD 以結束碼 75 回報待核准時，告知使用者項目與請求編號並停止，收到核准後
 才重跑同一指令一次。優先在記憶體解析取信結果；若寫入暫存檔，記住其精確路徑
 `temp_path`，成功或失敗都先執行 `shred -u -- "$temp_path"`，再回報結果。
