@@ -1,7 +1,7 @@
 ---
 name: linebank-statement-to-xlsx
 description: Use when working with LINE Bank electronic statements, Zoho Mail /bank/linebank messages, .eml statement exports, billViewer links, transaction extraction, or monthly Excel generation.
-compatibility: Requires zoho-mail CLI v0.2.0 and PD read access for automatic mail retrieval, shred if writing mail to temporary files, and uv, agent-browser, and the listed Python dependencies for statement processing.
+compatibility: Requires zoho-mail CLI v0.2.1 or later and PD read access for automatic mail retrieval, shred if writing mail to temporary files, and uv, agent-browser, and the listed Python dependencies for statement processing.
 ---
 
 # LINE Bank 對帳單 → Excel
@@ -62,13 +62,12 @@ PD 若以結束碼 75 回報待核准，告知使用者項目與請求編號並�
    `default=true` 的帳號，否則停止並詢問。
 2. 執行 `zoho_read folders`，以完整且區分大小寫的 `path` 精確匹配
    `/bank/linebank`，只接受唯一結果並取其 `folderId`。
-3. 執行 `zoho_read messages search "in:${folder_id}" --start 1 --limit 200`。
+3. 執行 `zoho_read messages list --folder "$folder_id" --start 1 --limit 200`。
    每頁處理 JSON 的 `messages`。只要 `has_more` 為 true，就使用回傳的
    `next_start` 作為下一頁的 `--start`，直到 `has_more` 為 false。這樣可把
    不同頁中的同月份郵件一併比較。
-4. **再次過濾每筆結果的 `folderId == <folderId>`。** Zoho 搜尋可能混入其他
-   資料夾郵件；不可相信搜尋條件後直接取第一封。
-5. 從主旨解析 `(\d{4})年\s*(\d{1,2})月電子對帳單`：
+4. 逐頁在本機過濾 `messages`，只保留 `folderId` 等於目標資料夾 ID 的郵件。
+5. 在本機從主旨解析 `(\d{4})年\s*(\d{1,2})月電子對帳單`：
    - 使用者指定月份時，只保留該帳單年月。
    - 未指定月份時，選主旨帳單年月最新者。
    - 同月份多封時，選 `receivedTime` 最新者。若同月份候選缺少
