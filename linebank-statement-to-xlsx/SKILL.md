@@ -48,14 +48,21 @@ Zoho Mail（預設）或 .eml（備援）→ 當月 billViewer URL
 ```bash
 unset ZOHO_ACCOUNT_ID
 zoho_read() {
+  uv run --no-project python ~/.agents/skills/host-guard/scripts/load-env.py \
+    ZOHO_CLIENT_ID ZOHO_CLIENT_SECRET ZOHO_READ_REFRESH_TOKEN -- zoho-mail "$@"
+  load_status=$?
+  if [ "$load_status" -ne 1 ]; then
+    return "$load_status"
+  fi
   pd run --item "Zoho Mail CLI read" \
     --field username=ZOHO_CLIENT_ID --field client_secret=ZOHO_CLIENT_SECRET \
     --field 'password=ZOHO_READ_REFRESH_TOKEN' -- zoho-mail "$@"
 }
 ```
 
-PD 若以結束碼 75 回報待核准，告知使用者項目與請求編號並停止，收到核准後才重跑
-同一指令一次。優先在記憶體解析取信結果；若寫入暫存檔，記住其精確路徑
+從 OpEx 專案根目錄執行上述 wrapper。若 `load-env.py` 回報必要名稱缺少，才改用既有的
+PD 唯讀項目。PD 以結束碼 75 回報待核准時，告知使用者項目與請求編號並停止，收到核准後
+才重跑同一指令一次。優先在記憶體解析取信結果；若寫入暫存檔，記住其精確路徑
 `temp_path`，成功或失敗都先執行 `shred -u -- "$temp_path"`，再回報結果。
 
 1. 執行 `zoho_read accounts selected`。CLI 必須找到唯一 `enabled=true` 且

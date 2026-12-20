@@ -29,7 +29,7 @@
 
 | 工具／設定 | 用途 |
 |---|---|
-| `zoho-mail` CLI v0.2.1 以上與 PD `Zoho Mail CLI read` | 唯讀取得帳號、資料夾及信件內容 |
+| `zoho-mail` CLI v0.2.1 以上與 OpEx `.env` 的 Zoho 讀取變數 | 唯讀取得帳號、資料夾及信件內容。若變數缺少，改用 PD `Zoho Mail CLI read` |
 | `shred`（若取信時寫入暫存檔） | 清理暫存的郵件資料 |
 | `agent-browser` | 開啟 LINE Bank、處理驗證碼並取得登入後的 iframe |
 | `uv` | 執行 Python 產生器及管理執行期依賴 |
